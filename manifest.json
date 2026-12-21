@@ -1,0 +1,12 @@
+{
+  "display_name": "TR Tracker — Factions, Reputation, Heat & Impulse (Tokyo Revengers Living World)",
+  "loading_order": 96,
+  "requires": [],
+  "optional": [],
+  "js": "index.js",
+  "css": "style.css",
+  "author": "orion",
+  "version": "1.0.0",
+  "auto_update": false,
+  "generate_interceptor": "trTrackerInterceptor"
+}
