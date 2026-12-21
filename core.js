@@ -8,7 +8,7 @@
  * So a swipe, an edit or a deleted message changes the tracker the way it changes the story.
  */
 
-export const VERSION = '1.0.0';
+export const VERSION = '1.0.2';
 
 // ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
 // The crews, as the Living World card has them (its CREW TABLE and faction entries).
@@ -189,6 +189,30 @@ export function repWord(v) {
 export const HEAT_STAGES = ['quiet', 'noticed', 'swept', 'pinned', 'recorded'];
 export const HEAT_WORDS = { quiet: 'Quiet', noticed: 'Noticed', swept: 'Swept', pinned: 'Pinned', recorded: 'Recorded' };
 
+// Modelled on how the card writes Mikey's dark side: it shows in the body first, in this order — stillness, the
+// expression gone, eyes flat and far away, short sentences or none, a cold that the people near him feel.
+// It is still the person, aware and choosing. Afterwards: blank, too normal, or asleep; no apology, no explanation.
+export const IMPULSE_STAGE = {
+    'Dormant': 'Asleep. No sign of it in an ordinary day: the player is just themselves.',
+    'Stirring': 'Under the surface. At most one small tell, and only in a charged moment: a stillness, a pause mid-motion, a face that stops moving. Only someone who knows the player well might notice.',
+    'Surfacing': 'Close. In a real confrontation the body goes first: the expression drains away, the eyes go flat and far away, words get short or stop. The air near the player feels cold; people who have seen it before step back without knowing why.',
+    'Taking over': 'At the edge. If the moment comes it is a total urge to destroy that does not care who is in front of it and does not stop when the other person is down. It is still the player, aware and choosing; the player decides what they do. The voice of someone who settles it can still reach them, barely.',
+    'Aftermath': 'It has just broken out and is spent. The player is blank, too normal, or sleeps it off. No speech about it. People who saw it look at them differently, and the player can notice the fear.',
+};
+
+export function stageOf(st) {
+    if (st.aftermathUntil && st.date && st.date <= st.aftermathUntil) return 'Aftermath';
+    return pressureWord(st.pressure);
+}
+
+/** Days between two YYYYMMDD numbers. */
+export function daysBetween(a, b) {
+    if (!a || !b) return 0;
+    const t = n => Date.UTC(Math.floor(n / 10000), Math.floor(n / 100) % 100 - 1, n % 100);
+    return Math.round((t(b) - t(a)) / 86400000);
+}
+
+
 export function pressureWord(p) {
     if (p >= 75) return 'Taking over';
     if (p >= 50) return 'Surfacing';
@@ -285,7 +309,7 @@ function parts(v, n) {
 }
 
 export function emptyMarker() {
-    return { rep: [], status: [], rank: [], turf: [], rumour: [], roster: [], heat: [], impulse: [], episode: [], calm: [], feed: [], trait: null, crew: null };
+    return { rep: [], status: [], rank: [], turf: [], rumour: [], roster: [], heat: [], impulse: [], episode: [], loss: [], calm: [], feed: [], trait: null, crew: null };
 }
 
 export function parseMarkerBody(body) {
@@ -309,6 +333,7 @@ export function parseMarkerBody(body) {
             if (m) out.impulse.push(m[1] !== undefined ? { delta: Number(m[1].replace(/\s+/g, '')), why: (m[3] || '').trim() } : { set: Number(m[2]), why: (m[3] || '').trim() });
         }
         else if (key === 'episode') out.episode.push(value);
+        else if (key === 'loss') out.loss.push(value);
         else if (key === 'calm' || key === 'calms') out.calm.push(value);
         else if (key === 'feed' || key === 'feeds') out.feed.push(value);
         else if (key === 'trait') out.trait = value;
@@ -383,7 +408,7 @@ export function fold(chat, meta = {}, opts = {}) {
         heat: {},            // ward -> { stage, what, date, at, history: [] }
         heatSeen: false, heatFromMarker: {},
         changes: [], changesHistory: {}, modules: [],
-        trait: null, traitSource: '', pressure: 0, pressureWhy: '', episodes: [], calms: [], feeds: [],
+        trait: null, traitSource: '', pressure: 0, pressureWhy: '', episodes: [], calms: [], feeds: [], losses: [], floor: 0, aftermathUntil: 0, dayRise: {}, pressureLog: [],
         lastPanelAt: -1, lastMarkerAt: -1, lastScanAt: -1,
     };
     const events = [...(meta.events || [])].sort((a, b) => a.at - b.at || (a.t || 0) - (b.t || 0));
@@ -430,14 +455,33 @@ export function fold(chat, meta = {}, opts = {}) {
             st.roster[key] = cur;
         }
         for (const h of mk.heat) if (h.ward && HEAT_STAGES.includes(h.stage)) st.heatFromMarker[norm(h.ward)] = { ward: h.ward, stage: h.stage, what: h.what, date: st.date, at: i };
+        // A real loss is a weight that stays: each one raises the floor the pressure never settles below.
+        for (const l of mk.loss) { st.losses.push({ text: l, date: st.date, at: i }); st.floor = Math.min(50, st.floor + 10); }
+        const big = mk.loss.length > 0 || mk.episode.length > 0;
         for (const p of mk.impulse) {
             const before = st.pressure;
-            st.pressure = clamp(p.set !== undefined ? p.set : st.pressure + p.delta, 0, 100);
+            let next = p.set !== undefined ? p.set : st.pressure + p.delta;
+            if (source === 'story' && next > before) {
+                // The story cannot spike it on an ordinary day: one reply moves it at most 10 (25 for a loss or a
+                // breakout), and one in-story day at most 15 in total (35 with a loss or a breakout).
+                const day = st.date || 0;
+                const used = st.dayRise[day] || 0;
+                const room = Math.max(0, (big ? 35 : 15) - used);
+                const rise = Math.min(next - before, big ? 25 : 10, room);
+                next = before + rise;
+                st.dayRise[day] = used + rise;
+            }
+            st.pressure = clamp(Math.max(next, st.floor), 0, 100);
             if (p.why) st.pressureWhy = p.why;
-            st.pressureLog ??= [];
-            st.pressureLog.push({ at: i, date: st.date, from: before, to: st.pressure, why: p.why });
+            st.pressureLog.push({ at: i, date: st.date, from: before, to: st.pressure, why: p.why, source });
         }
-        for (const e of mk.episode) st.episodes.push({ text: e, date: st.date, at: i });
+        for (const e of mk.episode) {
+            st.episodes.push({ text: e, date: st.date, at: i });
+            // It is spent once it breaks out: pressure drops to just above the floor and the next day is the aftermath.
+            st.pressure = Math.min(st.pressure, st.floor + 10);
+            st.aftermathUntil = st.date ? Number(st.date) + 1 : 0;
+        }
+        st.pressure = Math.max(st.pressure, st.floor);
         for (const c of mk.calm) if (!st.calms.some(x => norm(x) === norm(c))) st.calms.push(c);
         for (const c of mk.feed) if (!st.feeds.some(x => norm(x) === norm(c))) st.feeds.push(c);
     };
@@ -457,7 +501,12 @@ export function fold(chat, meta = {}, opts = {}) {
             } else {
                 const p = readPanel(msg.mes);
                 if (p) {
-                    if (p.date) { st.date = p.date; if (!st.startDate) st.startDate = p.date; }
+                    if (p.date) {
+                        // Left alone it cools: 5 a day toward the floor of past losses.
+                        const days = st.date ? daysBetween(st.date, p.date) : 0;
+                        if (days > 0 && st.pressure > st.floor) st.pressure = Math.max(st.floor, st.pressure - 5 * days);
+                        st.date = p.date; if (!st.startDate) st.startDate = p.date;
+                    }
                     if (p.location) { st.location = p.location; st.ward = p.ward; }
                     if (p.arc) st.arc = p.arc;
                     if (p.standing) st.standing = p.standing;
@@ -579,7 +628,7 @@ export function turfView(st) {
 // The prompt the AI sees (one compact block), and the rescan question
 // ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-export const MARKER_HELP = '<!--TRT rep=Crew+N:why | status=Crew:disbanded|absorbed|dissolved|broken|active:how | rank=Crew:Rank | turf=Ward:Crew:note | rumour=what people say | roster=Name:in|hurt|jailed|left|dead:note | member=Name:Role | impulse=+N:why | episode=what happened | calm=what settles it | feed=what feeds it | trait=Name-->';
+export const MARKER_HELP = '<!--TRT rep=Crew+N:why | status=Crew:disbanded|absorbed|dissolved|broken|active:how | rank=Crew:Rank | turf=Ward:Crew:note | rumour=what people say | roster=Name:in|hurt|jailed|left|dead:note | member=Name:Role | impulse=+N:why | episode=what happened | loss=who or what was lost | calm=what settles it | feed=what feeds it | trait=Name-->';
 
 export function buildPrompt(st, opts = {}) {
     const { active, gone } = boardView(st);
@@ -591,7 +640,15 @@ export function buildPrompt(st, opts = {}) {
     const others = active.filter(a => !a.repKnown && !a.mine).map(a => a.name);
     if (others.length) out.push('Crews on the street that do not know the player yet: ' + others.join(', ') + '.');
     if (gone.length) out.push('Gone (do not treat as active): ' + gone.map(g => `${g.name} (${g.stateWord.toLowerCase()}${g.when ? ' ' + fmtDate(g.when, true) : ''})`).join('; ') + '.');
-    if (st.trait) out.push(`Player's trait: ${st.trait}, pressure ${st.pressure}/100 (${pressureWord(st.pressure)}).${st.calms.length ? ' Settles it: ' + st.calms.slice(-3).join(', ') + '.' : ''}${st.feeds.length ? ' Feeds it: ' + st.feeds.slice(-3).join(', ') + '.' : ''} Show it through what the player does, never as a meter.`);
+    if (st.trait) {
+        const stage = stageOf(st);
+        out.push(`Player's trait: ${st.trait}. Pressure ${st.pressure}/100, ${stage}. ${IMPULSE_STAGE[stage]}`);
+        if (st.calms.length || st.feeds.length) out.push(`${st.calms.length ? 'Settles it: ' + st.calms.slice(-3).join(', ') + '. ' : ''}${st.feeds.length ? 'Feeds it: ' + st.feeds.slice(-3).join(', ') + '.' : ''}`);
+        if (st.losses.length) out.push(`It carries the weight of: ${st.losses.slice(-3).map(l => l.text).join('; ')}.`);
+        if (st.episodes.length) out.push(`Last time it broke out: ${st.episodes.at(-1).text}${st.episodes.at(-1).date ? ' (' + fmtDate(st.episodes.at(-1).date, true) + ')' : ''}. People who saw it remember.`);
+        out.push('The trait is rare. Ordinary days, banter, small fights, insults and normal stress do NOT move it: most replies have no impulse field at all. It rises only when someone the player loves is hurt or threatened (impulse=+5 to +10), when the player is pushed far past the end of their patience (+5 to +10), or on a real loss (loss=who, impulse=+15 to +25). It falls with rest, safety and the people who settle it (impulse=-5 to -15). It breaks out (episode=) only at Surfacing or above, in a real confrontation. Show it through the body and the scene, never as a number or a name for it. Never decide the player\'s actions: describe the pull and let the player choose.');
+    }
+
     const rum = st.rumours.slice(-3);
     if (rum.length) out.push('On the street right now: ' + rum.map(r => `"${r.text}"`).join(' ') );
     out.push('Reputation moves only on what people saw or heard: 5 to 10 for one act, 15 to 25 for something a whole crew talks about. Crews are disbanded or absorbed only when the story does it.');
@@ -621,6 +678,6 @@ export function summaryLine(st) {
     bits.push(mine ? `${mine.name} · ${mine.rep} ${mine.word}` : 'No crew');
     const hot = Object.values(st.heat).filter(h => h.stage !== 'quiet');
     if (hot.length) bits.push('Heat: ' + hot.map(h => `${h.ward} ${h.stage}`).join(', '));
-    if (st.trait) bits.push(`${st.trait} ${pressureWord(st.pressure).toLowerCase()}`);
+    if (st.trait) bits.push(`${st.trait} ${stageOf(st).toLowerCase()}`);
     return bits.join(' · ');
 }

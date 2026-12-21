@@ -13,7 +13,7 @@
  */
 import {
     VERSION, FACTIONS, byId, fold, boardView, rosterView, turfView, buildPrompt, rescanPrompt, parseMarker, parseRescanAnswer,
-    stripMarkers, summaryLine, findFaction, repWord, pressureWord, fmtDate, HEAT_STAGES, HEAT_WORDS, clamp, norm, emptyMarker,
+    stripMarkers, summaryLine, findFaction, stageOf, repWord, pressureWord, fmtDate, HEAT_STAGES, HEAT_WORDS, clamp, norm, emptyMarker,
 } from './core.js';
 
 const MODULE = 'tr_tracker';
@@ -325,12 +325,15 @@ function renderChanges(body, st) {
 
 function renderImpulse(body, st) {
     const p = st.pressure;
-    body.innerHTML = `<div class="trt-card"><div class="trt-row trt-between"><h4>${esc(st.trait)}</h4><b class="trt-press p${Math.min(3, Math.floor(p / 25))}">${esc(pressureWord(p))}</b></div>
-        <div class="trt-pressure"><div style="width:${p}%"></div></div><p class="trt-muted">Pressure <b>${p}</b>/100${st.pressureWhy ? ' · ' + esc(st.pressureWhy) : ''}</p>
+    const stage = stageOf(st);
+    body.innerHTML = `<div class="trt-card"><div class="trt-row trt-between"><h4>${esc(st.trait)}</h4><b class="trt-press p${stage === 'Aftermath' ? 0 : Math.min(3, Math.floor(p / 25))}">${esc(stage)}</b></div>
+        <div class="trt-pressure"><div class="trt-floor" style="width:${st.floor}%"></div><div style="width:${p}%"></div></div><p class="trt-muted">Pressure <b>${p}</b>/100${st.pressureWhy ? ' · ' + esc(st.pressureWhy) : ''}</p>
+        ${st.floor ? `<p class="trt-muted trt-small">Weight of what was lost: <b>${st.floor}</b>. It never settles below this.</p>` : ''}
         <div class="trt-row"><button class="menu_button trt-sm" data-p="-10">Settle (−10)</button><button class="menu_button trt-sm" data-p="10">Push (+10)</button></div></div>
       ${st.calms.length || st.feeds.length ? `<div class="trt-card"><p><b>Settles it:</b> ${esc(st.calms.join(', ') || '—')}</p><p><b>Feeds it:</b> ${esc(st.feeds.join(', ') || '—')}</p></div>` : ''}
+      ${st.losses.length ? `<h5 class="trt-section">What it carries</h5>${st.losses.map(l => `<div class="trt-card"><p>${esc(l.text)}</p><small class="trt-muted">${l.date ? esc(fmtDate(l.date, true)) : ''}</small></div>`).join('')}` : ''}
       <h5 class="trt-section">Episodes</h5>${st.episodes.length ? [...st.episodes].reverse().slice(0, 10).map(e => `<div class="trt-card"><p>${esc(e.text)}</p><small class="trt-muted">${e.date ? esc(fmtDate(e.date, true)) : ''}</small></div>`).join('') : '<p class="trt-muted">It has not broken out yet.</p>'}
-      <div class="trt-card"><label class="trt-field"><span>Trait name</span><input class="text_pole" id="trt-trait" value="${esc(st.trait)}"></label><div class="trt-row"><button class="menu_button trt-sm" id="trt-trait-save">Rename</button><button class="menu_button trt-sm" id="trt-trait-off">Stop tracking</button></div><p class="trt-muted trt-small">Found ${st.traitSource === 'your start' ? 'in your start message' : st.traitSource === 'you' ? 'because you set it' : 'in the story'}.</p></div>`;
+      <div class="trt-card"><label class="trt-field"><span>Trait name</span><input class="text_pole" id="trt-trait" value="${esc(st.trait)}"></label><div class="trt-row"><button class="menu_button trt-sm" id="trt-trait-save">Rename</button><button class="menu_button trt-sm" id="trt-trait-off">Stop tracking</button></div><p class="trt-muted trt-small">Found ${st.traitSource === 'your start' ? 'in your start message' : st.traitSource === 'you' ? 'because you set it' : 'in the story'}. It only moves for real things: someone you love hurt, a real loss, being pushed past your limit. Ordinary days let it cool.</p></div>`;
     body.querySelectorAll('[data-p]').forEach(b => b.onclick = () => addEdit(mk({ impulse: [{ delta: Number(b.dataset.p), why: 'Changed by hand' }] })));
     body.querySelector('#trt-trait-save').onclick = () => { const v = body.querySelector('#trt-trait').value.trim(); if (v) addRaw({ kind: 'trait', name: v }); };
     body.querySelector('#trt-trait-off').onclick = () => { addRaw({ kind: 'trait', off: true }); tab = 'factions'; };

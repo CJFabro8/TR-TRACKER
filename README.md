@@ -1,4 +1,4 @@
-# TR Tracker 1.0.0
+# TR Tracker 1.0.2
 
 A SillyTavern extension made for the **Tokyo Revengers — Living World** card. It keeps track of what the street thinks of you: your crew, every crew's opinion of you, which crews are gone, police heat, territory, rumours, your changes to canon, and a named trait if your character has one.
 
@@ -20,7 +20,7 @@ It turns on by itself once a reply has the card's panel (a `Date: 2005 | Aug 3 |
 | **Territory** | Who holds which ward, and where you are now. |
 | **Rumours** | What people are saying about you, true or not. |
 | **Changes** | Your goals against canon events, from the card's `Changes:` line, with each step (goal → live → done), plus module lines. |
-| **Impulse** | Only shows up if your character has a named trait. It has a pressure meter (Dormant · Stirring · Surfacing · Taking over), the episodes where it broke out, and what settles or feeds it. |
+| **Impulse** | Only shows up if your character has a named trait. It's modelled on how Mikey's dark impulse works in canon: Dormant · Stirring · Surfacing · Taking over · Aftermath. It shows in the body first (stillness, the face going blank, flat far-away eyes, short words, a cold the room feels). It's still you and you still choose. Afterwards it's spent: blank, too normal, or sleeping it off. **It rarely moves:** ordinary days, banter, small fights and insults don't touch it. One reply can raise it by 10 at most, and one story day by 15, unless there's a real loss or a breakout. It cools 5 a day when left alone. Each real loss leaves a permanent weight it never settles below. The tab also lists what settles it, what feeds it, what it carries, and every episode. |
 
 ## How it updates
 
