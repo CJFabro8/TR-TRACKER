@@ -6,7 +6,7 @@
   "js": "index.js",
   "css": "style.css",
   "author": "orion",
-  "version": "1.0.2",
+  "version": "1.1.0",
   "auto_update": false,
   "generate_interceptor": "trTrackerInterceptor"
 }

@@ -8,7 +8,7 @@
  * So a swipe, an edit or a deleted message changes the tracker the way it changes the story.
  */
 
-export const VERSION = '1.0.2';
+export const VERSION = '1.1.0';
 
 // ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
 // The crews, as the Living World card has them (its CREW TABLE and faction entries).
@@ -45,7 +45,7 @@ export const FACTIONS = [
         roster: [
             { from: 20030619, to: 20030812, people: [['Manjiro Sano (Mikey)', 'Commander'], ['Ken Ryuguji (Draken)', 'Vice Commander'], ['Keisuke Baji', 'Founding member'], ['Takashi Mitsuya', 'Founding member'], ['Haruki Hayashida (Pah-chin)', 'Founding member'], ['Kazutora Hanemiya', 'Founding member']] },
             { from: 20030813, to: 20041231, people: [['Manjiro Sano (Mikey)', 'Commander'], ['Ken Ryuguji (Draken)', 'Vice Commander']] },
-            { from: 20050101, to: 20050802, people: [['Manjiro Sano (Mikey)', 'Commander'], ['Ken Ryuguji (Draken)', 'Vice Commander'], ['Keisuke Baji', '1st Division captain'], ['Chifuyu Matsuno', '1st Division vice-captain'], ['Takashi Mitsuya', '2nd Division captain'], ['Hakkai Shiba', '2nd Division vice-captain'], ['Haruki Hayashida (Pah-chin)', '3rd Division captain'], ['Nahoya Kawata', '4th Division captain'], ['Souya Kawata', '4th Division vice-captain'], ['Yasuhiro Muto (Mucho)', '5th Division captain'], ['Haruchiyo Sanzu', '5th Division vice-captain']] },
+            { from: 20050101, to: 20050802, people: [['Manjiro Sano (Mikey)', 'Commander'], ['Ken Ryuguji (Draken)', 'Vice Commander'], ['Keisuke Baji', '1st Division captain'], ['Chifuyu Matsuno', '1st Division vice-captain'], ['Takashi Mitsuya', '2nd Division captain'], ['Hakkai Shiba', '2nd Division vice-captain'], ['Haruki Hayashida (Pah-chin)', '3rd Division captain'], ['Ryohei Hayashi (Peh-yan)', '3rd Division vice-captain'], ['Nahoya Kawata (Smiley)', '4th Division captain'], ['Souya Kawata (Angry)', '4th Division vice-captain'], ['Yasuhiro Muto (Mucho)', '5th Division captain'], ['Haruchiyo Sanzu', '5th Division vice-captain']] },
             { from: 20050803, to: 20061231, people: [['Manjiro Sano (Mikey)', 'Commander'], ['Ken Ryuguji (Draken)', 'Vice Commander']] },
         ],
         ranks: ['Commander', 'Vice Commander', 'Division Captain', 'Vice Captain', 'Member'],
@@ -74,7 +74,7 @@ export const FACTIONS = [
     {
         id: 'tenjiku', name: 'Tenjiku', short: 'Tenjiku',
         aliases: ['tenjiku'],
-        from: 20060101, to: 20061231, founded: 'Yokohama',
+        from: 20060101, to: 20061231, founded: 'before 2006',
         end: { date: 20060222, kind: 'broken', how: 'Broken at the Kanto Incident. Izana died; the executives were arrested.' },
         leaders: [{ from: 20060101, text: 'Izana Kurokawa, Commander' }],
         roster: [{ from: 20060101, to: 20061231, people: [['Izana Kurokawa', 'Commander'], ['Kakucho', 'Right hand'], ['Kanji Mochizuki (Mocchi)', 'Executive'], ['Shion Madarame', 'Executive'], ['Ran Haitani', 'Executive'], ['Rindo Haitani', 'Executive']] }],
@@ -83,7 +83,7 @@ export const FACTIONS = [
     },
     {
         id: 'brahman', name: 'Brahman', short: 'Brahman',
-        aliases: ['brahman', 'bonten-brahman'],
+        aliases: ['brahman'],
         from: 20060309, to: 20081231, founded: '2006',
         end: { date: 20080707, kind: 'dissolved', how: 'Senju knelt and dissolved it on Tanabata night.' },
         leaders: [{ from: 20060309, text: 'Senju Kawaragi, Boss' }],
@@ -148,6 +148,9 @@ export const END_WORDS = { disbanded: 'Disbanded', dissolved: 'Dissolved', absor
 export const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 export const norm = s => String(s ?? '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 
+/** Names of people, so "rep=Senju Kawaragi+5" never invents a crew called Senju. */
+const PEOPLE = new Set(FACTIONS.flatMap(f => f.roster.flatMap(r => r.people.map(([n]) => norm(n)))).concat(['takemichi hanagaki', 'tetta kisaki', 'hinata tachibana', 'emma sano']));
+
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
@@ -205,7 +208,11 @@ export function stageOf(st) {
     return pressureWord(st.pressure);
 }
 
-/** Days between two YYYYMMDD numbers. */
+/** The day after a YYYYMMDD number, across month ends. */
+export function nextDay(n) {
+    const d = new Date(Date.UTC(Math.floor(n / 10000), Math.floor(n / 100) % 100 - 1, n % 100 + 1));
+    return ymd(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate());
+}
 export function daysBetween(a, b) {
     if (!a || !b) return 0;
     const t = n => Date.UTC(Math.floor(n / 10000), Math.floor(n / 100) % 100 - 1, n % 100);
@@ -343,13 +350,10 @@ export function parseMarkerBody(body) {
     return any ? out : null;
 }
 
-/** The tracker line of a reply (the last one, if there are several). */
+/** Everything the tracker lines of a reply say. A continued reply can carry more than one, and all of them count. */
 export function parseMarker(text) {
-    const s = String(text ?? '');
-    let m, last = null;
-    MARKER_RE.lastIndex = 0;
-    while ((m = MARKER_RE.exec(s))) last = m[1];
-    return last === null ? null : parseMarkerBody(last);
+    const bodies = [...String(text ?? '').matchAll(MARKER_RE)].map(m => m[1]);
+    return bodies.length ? parseMarkerBody(bodies.join('|')) : null;
 }
 
 /** A rescan answer may come back with or without the comment wrapper. */
@@ -386,6 +390,15 @@ function eraValue(list, date, key = 'text') {
 }
 export function shownName(f, date) { return eraValue(f.names, date, 'name') || f.name; }
 
+/** Every crew this story knows: the card's table plus crews the story made up (a player's own gang, for example). */
+export const allFactions = st => [...FACTIONS, ...Object.values(st.custom || {})];
+export const factionOf = (st, id) => byId[id] || st.custom?.[id] || null;
+
+const customName = raw => String(raw ?? '').replace(/\s*\([^)]*\)\s*$/, '').trim();
+function makeCustom(name, date) {
+    return { id: 'own_' + norm(name).replace(/ /g, '_'), name, short: name, aliases: [], from: 0, to: 99999999, founded: date ? fmtDate(date, true) : '', end: null, leaders: [], roster: [], ranks: [], turf: [], custom: true };
+}
+
 function freshFaction(f) {
     return { id: f.id, rep: null, repWhy: '', repAt: null, history: [], status: null, statusHow: '', statusDate: 0, statusSource: '', mentioned: false, rank: '' };
 }
@@ -401,6 +414,7 @@ export function fold(chat, meta = {}, opts = {}) {
     const st = {
         date: 0, startDate: 0, location: '', ward: '', arc: '', standing: '', crewId: null, crewRaw: '', crewSince: null,
         factions: Object.fromEntries(FACTIONS.map(f => [f.id, freshFaction(f)])),
+        custom: {},          // crews the story added, id -> faction
         roster: {},          // name -> { name, role, status, note, crew, at, source }
         met: new Set(),
         turf: {},            // ward -> { who, note, at, date }
@@ -414,7 +428,20 @@ export function fold(chat, meta = {}, opts = {}) {
     const events = [...(meta.events || [])].sort((a, b) => a.at - b.at || (a.t || 0) - (b.t || 0));
     let ei = 0;
 
-    const fac = name => { const f = typeof name === 'string' ? findFaction(name) : name; return f ? st.factions[f.id] : null; };
+    // Finds a crew by name. A name the card does not know becomes a crew of its own, unless it is a person.
+    const crewNamed = (name, create = false) => {
+        const own = Object.values(st.custom).find(f => norm(f.name) === norm(customName(name)));
+        const f = own || findFaction(name);
+        if (f || !create) return f || null;
+        const clean = customName(name), k = norm(clean);
+        const isPerson = st.met.has(norm(name)) || PEOPLE.has(norm(name)) || [...st.met, ...PEOPLE].some(p => (' ' + p + ' ').includes(' ' + k + ' '));
+        if (k.length < 3 || clean.length > 40 || isPerson || /^(none|no crew|nobody|n a|crew)$/.test(k)) return null;
+        const made = makeCustom(clean, st.date);
+        st.custom[made.id] = made;
+        st.factions[made.id] = freshFaction(made);
+        return made;
+    };
+    const fac = (name, create = false) => { const f = crewNamed(name, create); return f ? st.factions[f.id] : null; };
     const setRep = (fs, amt, i, source) => {
         const before = fs.rep ?? 0;
         const after = clamp(amt.set !== undefined ? amt.set : before + amt.delta, -100, 100);
@@ -433,12 +460,16 @@ export function fold(chat, meta = {}, opts = {}) {
     const apply = (mk, i, source) => {
         if (!mk) return;
         if (mk.trait) { st.trait = mk.trait; st.traitSource = source; }
-        for (const r of mk.rep) { const fs = fac(r.name); if (fs) setRep(fs, r, i, source); }
+        for (const r of mk.rep) {
+            const fs = fac(r.name, true);
+            // One reply of the story moves a crew's opinion by 25 at most. Your own edits and rescans are not limited.
+            if (fs) setRep(fs, source !== 'story' ? r : { why: r.why, delta: clamp(r.delta ?? r.set - (fs.rep ?? 0), -25, 25) }, i, source);
+        }
         for (const s of mk.status) { const fs = fac(s.name); if (fs) setStatus(fs, s.status, s.how, i, source); }
         for (const r of mk.rank) { const fs = fac(r.name); if (fs) { fs.rank = r.rank; fs.mentioned = true; } }
         for (const t of mk.turf) if (t.ward) {
-            const f = findFaction(t.who);
-            const contested = /contest|nobody|open|none|neutral/i.test(t.who);
+            const f = crewNamed(t.who || '');
+            const contested = !f && /contest|nobody|open|none|neutral/i.test(t.who || '');
             st.turf[norm(t.ward)] = { ward: t.ward, who: contested ? null : (f?.id || null), whoRaw: t.who, contested, note: t.note, at: i, date: st.date, source };
         }
         for (const r of mk.rumour) { st.rumours.push({ text: r, date: st.date, at: i, ward: st.ward }); }
@@ -456,8 +487,13 @@ export function fold(chat, meta = {}, opts = {}) {
         }
         for (const h of mk.heat) if (h.ward && HEAT_STAGES.includes(h.stage)) st.heatFromMarker[norm(h.ward)] = { ward: h.ward, stage: h.stage, what: h.what, date: st.date, at: i };
         // A real loss is a weight that stays: each one raises the floor the pressure never settles below.
-        for (const l of mk.loss) { st.losses.push({ text: l, date: st.date, at: i }); st.floor = Math.min(50, st.floor + 10); }
-        const big = mk.loss.length > 0 || mk.episode.length > 0;
+        // The same loss mentioned again adds nothing.
+        const same = (a, b) => { const x = ' ' + norm(a) + ' ', y = ' ' + norm(b) + ' '; return x.includes(y) || y.includes(x); };
+        const newLoss = mk.loss.filter(l => norm(l) && !st.losses.some(o => same(o.text, l)));
+        for (const l of newLoss) { st.losses.push({ text: l, date: st.date, at: i }); st.floor = Math.min(50, st.floor + 10); }
+        // From the story it can only break out when it was close to the surface already, or on the day of a real loss.
+        const breaks = source !== 'story' || st.pressure >= 40 || st.losses.some(l => l.date === st.date) ? mk.episode : [];
+        const big = newLoss.length > 0 || breaks.length > 0;
         for (const p of mk.impulse) {
             const before = st.pressure;
             let next = p.set !== undefined ? p.set : st.pressure + p.delta;
@@ -466,7 +502,7 @@ export function fold(chat, meta = {}, opts = {}) {
                 // breakout), and one in-story day at most 15 in total (35 with a loss or a breakout).
                 const day = st.date || 0;
                 const used = st.dayRise[day] || 0;
-                const room = Math.max(0, (big ? 35 : 15) - used);
+                const room = Math.max(0, (big || st.losses.some(l => l.date === day) ? 35 : 15) - used);
                 const rise = Math.min(next - before, big ? 25 : 10, room);
                 next = before + rise;
                 st.dayRise[day] = used + rise;
@@ -475,11 +511,11 @@ export function fold(chat, meta = {}, opts = {}) {
             if (p.why) st.pressureWhy = p.why;
             st.pressureLog.push({ at: i, date: st.date, from: before, to: st.pressure, why: p.why, source });
         }
-        for (const e of mk.episode) {
+        for (const e of breaks) {
             st.episodes.push({ text: e, date: st.date, at: i });
             // It is spent once it breaks out: pressure drops to just above the floor and the next day is the aftermath.
             st.pressure = Math.min(st.pressure, st.floor + 10);
-            st.aftermathUntil = st.date ? Number(st.date) + 1 : 0;
+            st.aftermathUntil = st.date ? nextDay(st.date) : 0;
         }
         st.pressure = Math.max(st.pressure, st.floor);
         for (const c of mk.calm) if (!st.calms.some(x => norm(x) === norm(c))) st.calms.push(c);
@@ -490,12 +526,13 @@ export function fold(chat, meta = {}, opts = {}) {
         if (e.kind === 'marker' || e.kind === 'scan') { apply(e.marker, i, e.kind === 'scan' ? 'rescan' : 'you'); if (e.kind === 'scan') st.lastScanAt = i; return; }
         if (e.kind === 'trait') { st.trait = e.name || null; st.traitSource = 'you'; if (e.off) st.trait = null; return; }
         if (e.kind === 'forget-rumour') { st.rumours = st.rumours.filter(r => !(r.at === e.rumourAt && r.text === e.text)); return; }
-        if (e.kind === 'crew') { st.crewOverride = e.id || null; return; }
+        if (e.kind === 'crew') { st.crewId = e.id || null; st.crewSince = st.date; const fs = st.factions[e.id]; if (fs) fs.mentioned = true; st.crewByHand = st.crewRaw; return; }
     };
 
     for (let i = 0; i < until; i++) {
         const msg = chat[i];
-        if (msg && !msg.is_system) {
+        // Messages hidden with /hide (is_system) are still part of the story, so they still count.
+        if (msg) {
             if (msg.is_user) {
                 if (!st.trait) { const t = detectTrait(msg.mes); if (t) { st.trait = t; st.traitSource = 'your start'; } }
             } else {
@@ -511,15 +548,22 @@ export function fold(chat, meta = {}, opts = {}) {
                     if (p.arc) st.arc = p.arc;
                     if (p.standing) st.standing = p.standing;
                     // The panel prints Crew only while the player is in one: no line means no crew.
-                    if (p.crew) {
-                        if (st.crewId !== p.crew.id) { st.crewSince = st.date; }
-                        st.crewId = p.crew.id; st.crewRaw = p.crewRaw;
-                        const fs = st.factions[p.crew.id];
-                        fs.mentioned = true;
-                        if (fs.rep === null) setRep(fs, { set: 30, why: 'You are one of them.' }, i, 'panel');
-                        const div = /\(([^)]+)\)/.exec(p.crewRaw);
-                        if (div && !fs.rank) fs.rank = div[1];
-                    } else if (p.crewRaw === '' && st.crewId) { st.crewId = null; st.crewRaw = ''; }
+                    const crew = p.crewRaw && !/^(none|no crew|-|—|n\/a)$/i.test(p.crewRaw) ? crewNamed(p.crewRaw, true) : null;
+                    // A crew you picked by hand holds until the panel's Crew line itself changes.
+                    const held = st.crewByHand !== undefined && st.crewByHand === p.crewRaw;
+                    if (!held) {
+                        st.crewByHand = undefined;
+                        if (crew) {
+                            if (st.crewId !== crew.id) st.crewSince = st.date;
+                            st.crewId = crew.id;
+                            const fs = st.factions[crew.id];
+                            fs.mentioned = true;
+                            if (fs.rep === null) setRep(fs, { set: 30, why: 'You are one of them.' }, i, 'panel');
+                            const div = /\(([^)]+)\)/.exec(p.crewRaw);
+                            if (div && !fs.rank) fs.rank = div[1];
+                        } else st.crewId = null;
+                    }
+                    st.crewRaw = p.crewRaw;
                     for (const c of p.cast) st.met.add(norm(c));
                     if (p.hasHeat || st.heatSeen) {
                         st.heatSeen = true;
@@ -552,7 +596,6 @@ export function fold(chat, meta = {}, opts = {}) {
         while (ei < events.length && events[ei].at <= i) applyEvent(events[ei++], i);
     }
     while (ei < events.length && events[ei].at < until + 1) applyEvent(events[ei++], until - 1);
-    if (st.crewOverride !== undefined) st.crewId = st.crewOverride;
     if (!st.heatSeen) for (const [k, h] of Object.entries(st.heatFromMarker)) st.heat[k] = { ...h, history: [] };
     st.rumours = st.rumours.slice(-20);
     return st;
@@ -569,7 +612,7 @@ export function fold(chat, meta = {}, opts = {}) {
 export function boardView(st) {
     const date = st.date || 0;
     const active = [], gone = [];
-    for (const f of FACTIONS) {
+    for (const f of allFactions(st)) {
         const fs = st.factions[f.id];
         const isMine = st.crewId === f.id;
         let state = null, how = '', when = 0, into = null;
@@ -594,7 +637,7 @@ export function boardView(st) {
 
 /** The player's crew roster: the canon leadership of the crew in that year, plus everyone the story added. */
 export function rosterView(st) {
-    const f = st.crewId ? byId[st.crewId] : null;
+    const f = st.crewId ? factionOf(st, st.crewId) : null;
     if (!f) return { crew: null, people: [] };
     const date = st.date || 0;
     const people = new Map();
@@ -615,11 +658,11 @@ export function turfView(st) {
     const { active } = boardView(st);
     const live = new Set(active.map(a => a.id));
     const wards = new Map();
-    for (const f of FACTIONS) for (const t of f.turf || []) {
+    for (const f of allFactions(st)) for (const t of f.turf || []) {
         if (date >= t.from && date <= t.to && live.has(f.id)) wards.set(norm(t.ward), { ward: t.ward, who: f.id, whoName: shownName(f, date), note: t.note, source: 'canon' });
     }
     for (const [k, t] of Object.entries(st.turf)) {
-        wards.set(k, { ward: t.ward, who: t.who, whoName: t.contested ? 'Contested' : (t.who ? shownName(byId[t.who], date) : t.whoRaw), note: t.note, source: 'story', date: t.date });
+        wards.set(k, { ward: t.ward, who: t.who, whoName: t.contested ? 'Contested' : (t.who ? shownName(factionOf(st, t.who), date) : t.whoRaw), note: t.note, source: 'story', date: t.date });
     }
     return [...wards.values()].map(w => ({ ...w, here: norm(w.ward) === norm(st.ward) })).sort((a, b) => b.here - a.here || a.ward.localeCompare(b.ward));
 }
@@ -628,7 +671,7 @@ export function turfView(st) {
 // The prompt the AI sees (one compact block), and the rescan question
 // ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-export const MARKER_HELP = '<!--TRT rep=Crew+N:why | status=Crew:disbanded|absorbed|dissolved|broken|active:how | rank=Crew:Rank | turf=Ward:Crew:note | rumour=what people say | roster=Name:in|hurt|jailed|left|dead:note | member=Name:Role | impulse=+N:why | episode=what happened | loss=who or what was lost | calm=what settles it | feed=what feeds it | trait=Name-->';
+export const MARKER_HELP = '<!--TRT rep=Crew+N:why | status=Crew:disbanded:how | rank=Crew:Rank | turf=Ward:Crew:note | rumour=what people say | roster=Name:hurt:note | member=Name:Role | impulse=+N:why | episode=what happened | loss=who or what was lost | calm=what settles it | feed=what feeds it | trait=Name-->';
 
 export function buildPrompt(st, opts = {}) {
     const { active, gone } = boardView(st);
@@ -646,7 +689,7 @@ export function buildPrompt(st, opts = {}) {
         if (st.calms.length || st.feeds.length) out.push(`${st.calms.length ? 'Settles it: ' + st.calms.slice(-3).join(', ') + '. ' : ''}${st.feeds.length ? 'Feeds it: ' + st.feeds.slice(-3).join(', ') + '.' : ''}`);
         if (st.losses.length) out.push(`It carries the weight of: ${st.losses.slice(-3).map(l => l.text).join('; ')}.`);
         if (st.episodes.length) out.push(`Last time it broke out: ${st.episodes.at(-1).text}${st.episodes.at(-1).date ? ' (' + fmtDate(st.episodes.at(-1).date, true) + ')' : ''}. People who saw it remember.`);
-        out.push('The trait is rare. Ordinary days, banter, small fights, insults and normal stress do NOT move it: most replies have no impulse field at all. It rises only when someone the player loves is hurt or threatened (impulse=+5 to +10), when the player is pushed far past the end of their patience (+5 to +10), or on a real loss (loss=who, impulse=+15 to +25). It falls with rest, safety and the people who settle it (impulse=-5 to -15). It breaks out (episode=) only at Surfacing or above, in a real confrontation. Show it through the body and the scene, never as a number or a name for it. Never decide the player\'s actions: describe the pull and let the player choose.');
+        out.push('The trait is rare. Ordinary days, banter, small fights, insults and normal stress do NOT move it: most replies have no impulse field at all. It rises only when someone the player loves is hurt or threatened (impulse=+5 to +10), when the player is pushed far past the end of their patience (+5 to +10), or on a real loss (loss=who, impulse=+15 to +25). It falls with rest, safety and the people who settle it (impulse=-5 to -15). It breaks out (episode=) only at Surfacing or above or on the day of a real loss, and only in a real confrontation. Show it through the body and the scene, never as a number or a name for it. Never decide the player\'s actions: describe the pull and let the player choose.');
     }
 
     const rum = st.rumours.slice(-3);
@@ -654,7 +697,7 @@ export function buildPrompt(st, opts = {}) {
     out.push('Reputation moves only on what people saw or heard: 5 to 10 for one act, 15 to 25 for something a whole crew talks about. Crews are disbanded or absorbed only when the story does it.');
     out.push('TRACKER LINE: when this reply changes any of the above, end the reply with ONE hidden line holding only the fields that changed, in this exact form:');
     out.push(MARKER_HELP);
-    out.push('Use the crews\' exact names. No tracker line when nothing changed.' + (opts.extra ? ' ' + opts.extra : ''));
+    out.push('"|" only separates fields. status is one of: active, disbanded, dissolved, absorbed, broken. roster is one of: in, hurt, jailed, missing, left, dead. impulse, episode, loss, calm and feed are only for the player\'s own trait. Use the crews\' exact names. No tracker line when nothing changed.' + (opts.extra ? ' ' + opts.extra : ''));
     return out.join('\n');
 }
 
@@ -664,7 +707,8 @@ export function rescanPrompt(st) {
     return [
         '[OOC: Pause the story. Do not write a scene.]',
         'Read the story so far and report where the player stands, as ONE line and nothing else, in this exact form:',
-        '<!--TRT rep=Crew=N:why | rep=Crew=N:why | status=Crew:active|disbanded|absorbed|dissolved|broken:how | rank=Crew:Rank | turf=Ward:Crew | rumour=what people say | roster=Name:in|hurt|jailed|left|dead | trait=Name | impulse=N:why-->',
+        '<!--TRT rep=Crew=N:why | rep=Crew=N:why | status=Crew:disbanded:how | rank=Crew:Rank | turf=Ward:Crew | rumour=what people say | roster=Name:hurt | trait=Name | impulse=N:why-->',
+        '"|" only separates fields. status is one of: active, disbanded, dissolved, absorbed, broken. roster is one of: in, hurt, jailed, missing, left, dead.',
         'Rules: N is the crew\'s whole opinion of the player now, from -100 (hunted) to 100 (family); 0 means they do not know the player. Use "=" (a total), not "+". Only crews in the story so far: ' + names.join(', ') + '.',
         'Include status only for a crew the story has ended or brought back. Include trait and impulse only if the player has a named trait, an urge or impulse the story shows. At most three rumours. Nothing invented: only what the story shows.',
     ].join('\n');

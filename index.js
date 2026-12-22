@@ -12,7 +12,7 @@
  * panel lines Date, Location, Arc, Crew, Cast, Standing, Police heat, Changes and Module.
  */
 import {
-    VERSION, FACTIONS, byId, fold, boardView, rosterView, turfView, buildPrompt, rescanPrompt, parseMarker, parseRescanAnswer,
+    VERSION, allFactions, factionOf, fold, boardView, rosterView, turfView, buildPrompt, rescanPrompt, parseMarker, parseRescanAnswer,
     stripMarkers, summaryLine, findFaction, stageOf, repWord, pressureWord, fmtDate, HEAT_STAGES, HEAT_WORDS, clamp, norm, emptyMarker,
 } from './core.js';
 
@@ -100,7 +100,8 @@ globalThis.trTrackerInterceptor = async function (chat, _contextSize, _abort, ty
         if (!s.enabled || !hasChat()) { clearPrompt(); return; }
         if (looksLikeOurCard() || (chatMeta()?.events || []).length) {
             const st = state(targetIndex(type));
-            const text = type === 'quiet' && rescanning ? '' : buildPrompt(st);
+            // Quiet jobs (summaries, other extensions, our rescan) and impersonation must not be told to add a tracker line.
+            const text = type === 'quiet' || type === 'impersonate' ? '' : buildPrompt(st);
             ctx().setExtensionPrompt(PROMPT_KEY, text, 1, clamp(Number(s.depth) || 1, 0, 20), false, 0);
         } else clearPrompt();
         for (let i = 0; i < chat.length; i++) {
@@ -115,6 +116,8 @@ globalThis.trTrackerInterceptor = async function (chat, _contextSize, _abort, ty
     }
 };
 
+const crewIn = (st, name) => allFactions(st).find(f => f.custom && norm(f.name) === norm(name)) || findFaction(name);
+
 function announce(mesId) {
     if (!settings().toasts) return;
     const msg = (ctx().chat || [])[Number(mesId)];
@@ -124,14 +127,14 @@ function announce(mesId) {
     const st = state();
     const bits = [];
     for (const r of m.rep) {
-        const f = findFaction(r.name);
+        const f = crewIn(st, r.name);
         if (!f) continue;
         const v = st.factions[f.id].rep ?? 0;
-        bits.push(`${f.short} ${r.delta !== undefined ? (r.delta >= 0 ? '+' : '') + r.delta : '= ' + r.set} → ${v} ${repWord(v)}`);
+        bits.push(`${f.short} → ${v} ${repWord(v)}`);
     }
     for (const s of m.status) bits.push(`${s.name}: ${s.status}`);
     if (m.rumour.length) bits.push('New rumour');
-    if (m.episode.length) bits.push(`${st.trait || 'The trait'} broke out`);
+    if (st.episodes.some(e => e.at === Number(mesId))) bits.push(`${st.trait || 'The trait'} broke out`);
     if (bits.length) toast(bits.join(' · '));
 }
 
@@ -234,12 +237,16 @@ function toggleDrawer(open) {
 function renderDrawer() {
     const d = document.getElementById('trt-drawer');
     if (!d) return;
+    // A redraw while you are typing in the tracker would eat the text: wait for the next one.
+    if (d.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;
+    const old = d.querySelector('.trt-body');
+    const keep = old && d.dataset.tab === tab ? { top: old.scrollTop, open: [...old.querySelectorAll('.trt-faction')].filter(x => x.querySelector('details')?.open).map(x => x.dataset.id) } : null;
     const st = hasChat() ? state() : null;
     const tabs = TABS.filter(([id]) => id !== 'impulse' || st?.trait);
     if (!tabs.some(([id]) => id === tab)) tab = 'factions';
     const head = st?.date ? `${fmtDate(st.date)}${st.ward ? ' · ' + esc(st.ward) : ''}` : '';
     d.innerHTML = `<header><div class="trt-title"><span class="trt-mark">卍</span> TR Tracker <small>${VERSION}</small><div class="trt-sub">${head}${st?.standing ? ` · <i>${esc(st.standing)}</i>` : ''}</div></div>
-        <div class="trt-head-btns"><button class="menu_button trt-rescan" title="Ask the AI to re-read the story and correct the whole board">${rescanning ? 'Reading…' : '↻ Rescan'}</button><button class="menu_button trt-x" title="Close">✕</button></div></header>
+        <div class="trt-head-btns"><button class="menu_button trt-rescan" title="Ask the AI to re-read the story it can still see and correct the board">${rescanning ? 'Reading…' : '↻ Rescan'}</button><button class="menu_button trt-x" title="Close">✕</button></div></header>
       <nav>${tabs.map(([id, t]) => `<button class="trt-tab ${tab === id ? 'on' : ''}" data-tab="${id}">${t}</button>`).join('')}</nav><section class="trt-body"></section>`;
     d.querySelector('.trt-x').onclick = () => toggleDrawer(false);
     d.querySelector('.trt-rescan').onclick = () => rescan();
@@ -248,6 +255,11 @@ function renderDrawer() {
     if (!st) { body.innerHTML = '<p class="trt-muted">Open a chat with the Living World card.</p>'; return; }
     if (!st.date && !(chatMeta()?.events || []).length) { body.innerHTML = '<p class="trt-muted">No panel yet. The board fills in once the story starts (the first reply with a Date line).</p>'; return; }
     ({ factions: renderFactions, crew: renderCrew, heat: renderHeat, turf: renderTurf, rumours: renderRumours, changes: renderChanges, impulse: renderImpulse })[tab](body, st);
+    d.dataset.tab = tab;
+    if (keep) {
+        body.querySelectorAll('.trt-faction').forEach(x => { if (keep.open.includes(x.dataset.id)) x.querySelector('details').open = true; });
+        body.scrollTop = keep.top;
+    }
 }
 
 const repBar = v => `<div class="trt-rep"><div class="trt-rep-mid"></div><div class="trt-rep-fill ${v < 0 ? 'neg' : 'pos'}" style="${v < 0 ? `right:50%;width:${-v / 2}%` : `left:50%;width:${v / 2}%`}"></div></div>`;
@@ -268,7 +280,7 @@ function renderFactions(body, st) {
         + (gone.length ? `<h5 class="trt-section">Gone</h5>${gone.map(r => card(r, true)).join('')}` : '')
         + `<p class="trt-muted trt-small">Crews appear when they exist in your year. Reputation runs from −100 (hunted) to +100 (family); 0 means they don't know you.</p>`;
     body.querySelectorAll('.trt-faction').forEach(el => {
-        const f = byId[el.dataset.id];
+        const f = factionOf(st, el.dataset.id);
         el.querySelectorAll('[data-d]').forEach(b => b.onclick = () => addEdit(mk({ rep: [{ name: f.name, delta: Number(b.dataset.d), why: 'Changed by hand' }] })));
         el.querySelector('[data-act=gone]')?.addEventListener('click', () => addEdit(mk({ status: [{ name: f.name, status: 'disbanded', how: 'Marked by hand.' }] })));
         el.querySelector('[data-act=absorbed]')?.addEventListener('click', () => addEdit(mk({ status: [{ name: f.name, status: 'absorbed', how: 'Marked by hand.' }] })));
@@ -335,7 +347,7 @@ function renderImpulse(body, st) {
       <h5 class="trt-section">Episodes</h5>${st.episodes.length ? [...st.episodes].reverse().slice(0, 10).map(e => `<div class="trt-card"><p>${esc(e.text)}</p><small class="trt-muted">${e.date ? esc(fmtDate(e.date, true)) : ''}</small></div>`).join('') : '<p class="trt-muted">It has not broken out yet.</p>'}
       <div class="trt-card"><label class="trt-field"><span>Trait name</span><input class="text_pole" id="trt-trait" value="${esc(st.trait)}"></label><div class="trt-row"><button class="menu_button trt-sm" id="trt-trait-save">Rename</button><button class="menu_button trt-sm" id="trt-trait-off">Stop tracking</button></div><p class="trt-muted trt-small">Found ${st.traitSource === 'your start' ? 'in your start message' : st.traitSource === 'you' ? 'because you set it' : 'in the story'}. It only moves for real things: someone you love hurt, a real loss, being pushed past your limit. Ordinary days let it cool.</p></div>`;
     body.querySelectorAll('[data-p]').forEach(b => b.onclick = () => addEdit(mk({ impulse: [{ delta: Number(b.dataset.p), why: 'Changed by hand' }] })));
-    body.querySelector('#trt-trait-save').onclick = () => { const v = body.querySelector('#trt-trait').value.trim(); if (v) addRaw({ kind: 'trait', name: v }); };
+    body.querySelector('#trt-trait-save').onclick = () => { const v = body.querySelector('#trt-trait').value.trim(); document.activeElement?.blur?.(); if (v) addRaw({ kind: 'trait', name: v }); };
     body.querySelector('#trt-trait-off').onclick = () => { addRaw({ kind: 'trait', off: true }); tab = 'factions'; };
 }
 
@@ -395,7 +407,7 @@ function registerCommands() {
     cmd('trt-status', 'One line: your crew, its opinion of you, police heat, trait.', () => summaryLine(state()));
     cmd('trt-rep', 'Changes a crew\'s opinion of you: /trt-rep Brahman +10 won in B1  (or =35 to set it)', v => {
         const m = /^(.+?)\s+([+-]\d+|=\s*-?\d+)\s*(.*)$/.exec(v);
-        if (!m || !findFaction(m[1])) return 'Use: /trt-rep Brahman +10 why (with a crew name the tracker knows)';
+        if (!m) return 'Use: /trt-rep Brahman +10 why';
         const amt = m[2].startsWith('=') ? { set: Number(m[2].slice(1)) } : { delta: Number(m[2]) };
         return addEdit(mk({ rep: [{ name: m[1], ...amt, why: m[3] || 'Changed by hand' }] })) || 'Done.';
     }, 'crew +N why');

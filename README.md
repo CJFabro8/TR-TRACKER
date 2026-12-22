@@ -1,4 +1,4 @@
-# TR Tracker 1.0.2
+# TR Tracker 1.1.0
 
 A SillyTavern extension made for the **Tokyo Revengers — Living World** card. It keeps track of what the street thinks of you: your crew, every crew's opinion of you, which crews are gone, police heat, territory, rumours, your changes to canon, and a named trait if your character has one.
 
@@ -25,11 +25,13 @@ It turns on by itself once a reply has the card's panel (a `Date: 2005 | Aug 3 |
 ## How it updates
 
 - **From the panel.** It reads the card's Date, Location, Arc, Crew, Cast, Standing, Police heat, Changes and Module lines. It never writes into the panel.
-- **From the story.** Each turn it gives the AI a short summary (about 300 tokens). When something changes, the AI ends its reply with one hidden line, for example `<!--TRT rep=Brahman+10:won in B1 | rumour=...-->`. You never see that line, and old ones are removed before the chat goes back to the AI.
-- **Rescan.** The **↻ Rescan** button asks the AI to read the whole story and correct the board. Use it on an old chat, or if the AI forgot a change. **Undo last rescan** takes it back.
+- **From the story.** Each turn it gives the AI a short summary (about 350 to 650 tokens; a trait is the bigger half). When something changes, the AI ends its reply with one hidden line, for example `<!--TRT rep=Brahman+10:won in B1 | rumour=...-->`. You never see that line, and old ones are removed before the chat goes back to the AI.
+- **Rescan.** The **↻ Rescan** button asks the AI to re-read the story and correct the board. It can only read what fits in your context size, so on a very long chat the oldest messages are out of its reach. Use it on an old chat, or if the AI forgot a change. **Undo last rescan** takes it back.
 - **By hand.** Use the ±5 buttons, *Mark disbanded / absorbed*, *It's back*, and *This is my crew*.
 
 Swipes, edits and deleted messages update the tracker the way they update the story.
+
+**Your own crews.** A crew the card doesn't know, such as a gang you founded, gets its own card as soon as the panel's Crew line or the story names it.
 
 ## No spoilers, and canon is not forced
 
